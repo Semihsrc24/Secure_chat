@@ -70,10 +70,3 @@ run_secure_chat.bat
 
 
 
-## License
-
-MIT
-
----
-
-I
