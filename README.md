@@ -68,10 +68,7 @@ Alternatively use the included Windows launcher:
 run_secure_chat.bat
 ```
 
-## Notes
 
-- Keep your Firebase keys out of the repository. The project automatically uses demo mode when no service account is present.
-- If using ngrok, run the server with ngrok enabled to obtain a public TCP endpoint and share the `tcp://...` address with remote clients.
 
 ## License
 
@@ -79,4 +76,4 @@ MIT
 
 ---
 
-If you want additional cleanup (remove virtualenvs, build a single executable, or publish a release), tell me which step to perform next.
+I
