@@ -47,10 +47,10 @@ def _load_dotenv_file() -> None:
 _load_dotenv_file()
 
 # Firebase credentials dosyası (Firebase Console'dan indirin)
-# serviceAccountKey.json dosyasını bu dizine koyun
-CREDENTIALS_PATH = "serviceAccountKey.json"
-DATABASE_URL = "https://chatapp-bd95e-default-rtdb.firebaseio.com"
-WEB_API_KEY = os.getenv("FIREBASE_WEB_API_KEY", "AIzaSyACsaMjrXG6CjHbWDCtMxdivKlylAq4IZk")
+# Değerleri proje kökündeki .env dosyasında tanımlayın (bkz: .env.example)
+CREDENTIALS_PATH = os.getenv("FIREBASE_CREDENTIALS_PATH", "serviceAccountKey.json")
+DATABASE_URL = os.getenv("FIREBASE_DATABASE_URL", "")
+WEB_API_KEY = os.getenv("FIREBASE_WEB_API_KEY", "")
 
 
 class FirebaseManager:
@@ -75,8 +75,8 @@ class FirebaseManager:
                 return
 
             # Firebase Admin SDK başlat
-            if not os.path.exists(CREDENTIALS_PATH):
-                print(f"[WARNING] {CREDENTIALS_PATH} not found!")
+            if not os.path.exists(CREDENTIALS_PATH) or not DATABASE_URL:
+                print(f"[WARNING] Firebase credentials or FIREBASE_DATABASE_URL not configured!")
                 print("Demo mode enabled - real Firebase connection will not be used")
                 self._demo_mode = True
                 self._initialized = True
