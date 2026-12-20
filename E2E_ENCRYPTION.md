@@ -1,309 +1,55 @@
-## End-to-End Encryption (E2E) - Implementasyon Kılavuzu
+# Private message encryption
 
-### Genel Bakış
+Secure Chat uses RSA-2048 with OAEP for private messages. Both OAEP and its MGF1 mask generation function use SHA-256. The client creates different payloads for live delivery and conversation history.
 
-Sistem Fernet şifrelemesinden **RSA tabanlı End-to-End Encryption**'a migre edilmiştir. Bu kılavuz yeni E2E sisteminin nasıl çalıştığını açıklar.
+## From sign-in to delivery
 
----
+1. **Sign-in.** [E2EEncryption](e2e_encryption.py) loads the user's local key pair or generates one. The default directory is `keys/`. Files use the names `{user_id}_private.pem` and `{user_id}_public.pem`.
+2. **Key lookup.** The client publishes the public PEM in the user's Firebase profile. It checks the recipient's cached key before reading `users/{uid}/public_key`.
+3. **Live delivery.** The sender encodes the message as UTF-8 and encrypts it with the recipient's public key. The socket payload uses `e2e:v1:` followed by the Base64-encoded ciphertext.
+4. **History.** The client encrypts a copy for each participant so both can read their own conversation history. It encodes the two ciphertexts and user IDs in a `dbenc:v1:` envelope for Firebase.
+5. **Display.** The receiving client selects the appropriate encrypted copy and decrypts it with the local private key.
 
-## Mimarı
+For example, when Alice writes to Bob, Bob's public key protects the live message. Alice's copy of the stored message lets her reopen the conversation without Bob's private key.
 
-### 1. **Key Pair Oluşturma**
-Her kullanıcı giriş yaptığında:
-- **RSA-2048 anahtar çifti** otomatik olarak oluşturulur
-- Anahtarlar `keys/` dizinine kaydedilir:
-  - `keys/{user_id}_private.pem` - Özel anahtar (güvenli tutulur)
-  - `keys/{user_id}_public.pem` - Genel anahtar (paylaşılır)
+## Try the module locally
 
-### 2. **Public Key Exchange**
-- Kullanıcının public key'i otomatik olarak Firebase'e yüklenir
-- Diğer kullanıcılar mesaj göndermek için alıcının public key'ini indirir
-- Public key'ler cache'lenir (performans için)
+This example creates temporary keys for two test users. It does not connect to Firebase.
 
-### 3. **Mesaj Şifreleme**
-```
-Alice → Bob:
-1. Alice, Bob'un public key'ini alır
-2. Mesajı Bob'un public key'i ile şifreler: OAEP+SHA256
-3. Şifrelenmiş mesaj: "e2e:v1:{base64_ciphertext}"
-4. Mesaj Firebase'e gönderilir (sunucu okunamaz)
-```
-
-### 4. **Mesaj Deşifreleme**
-```
-Bob mesajı alır:
-1. Şifrelenmiş mesajı "e2e:v1:" ön ekinden tanır
-2. Kendi private key'i ile deşifreler (yalnızca Bob deşifre edebilir)
-3. Orijinal mesaj görüntülenir
-```
-
----
-
-## Dosya Yapısı
-
-```
-project/
-├── e2e_encryption.py          # E2E şifreleme modülü
-├── secure_chat.py              # Güncellenmiş istemci (E2E entegrasyonlu)
-├── firebase_config.py           # Firebase config (public_key alanı eklendi)
-├── keys/                       # Kullanıcı anahtarları (otomatik oluşturulur)
-│   ├── {user_id}_private.pem
-│   └── {user_id}_public.pem
-└── E2E_ENCRYPTION.md           # Bu dosya
-```
-
----
-
-## API Referansı
-
-### `E2EEncryption` Sınıfı
-
-#### Başlatma
 ```python
+from tempfile import TemporaryDirectory
 from e2e_encryption import E2EEncryption
 
-# Kullanıcı için E2E encrybir oluştur
-e2e = E2EEncryption(user_id="user123", keys_dir="keys")
+with TemporaryDirectory() as directory:
+    alice = E2EEncryption("alice", keys_dir=directory)
+    bob = E2EEncryption("bob", keys_dir=directory)
+    alice.cache_public_key("bob", bob.get_public_key_pem())
+    recipient = alice.get_cached_public_key("bob")
+    encrypted = alice.encrypt_message("Hello, Bob!", recipient)
+    assert bob.decrypt_message(encrypted) == "Hello, Bob!"
 ```
 
-#### Public Key'i Alma
-```python
-public_key_pem = e2e.get_public_key_pem()
-# Firebase'e yükleme için PEM formatında string
-```
+## Client integration
 
-#### Mesaj Şifreleme
-```python
-# Alıcının public key'i
-recipient_public_key = e2e.get_cached_public_key("recipient_uid")
-if not recipient_public_key:
-    # Public key'i Firebase'den yükle
-    public_key_pem = fetch_public_key_from_firebase("recipient_uid")
-    e2e.cache_public_key("recipient_uid", public_key_pem)
-    recipient_public_key = e2e.get_cached_public_key("recipient_uid")
+| Method in [secure_chat.py](secure_chat.py) | Role |
+| --- | --- |
+| `_fetch_recipient_public_key` | Reads a profile and caches the public key. |
+| `_encrypt_message_e2e` | Prepares a message for the recipient. |
+| `_build_encrypted_storage_text` | Builds the sender and recipient copies. The send path stops if it cannot prepare an encrypted storage payload. |
+| `_decrypt_message_e2e` | Recognizes the versioned live message format and decrypts it for display. |
 
-# Mesajı şifrele
-encrypted = e2e.encrypt_message("Merhaba!", recipient_public_key)
-# Sonuç: "e2e:v1:{base64_encrypted_text}"
-```
+See the [Firebase setup guide](FIREBASE_SETUP.md) for the profile and conversation paths. Firebase also stores sender and recipient IDs, timestamps and read status. These fields remain visible outside the encrypted message body.
 
-#### Mesaj Deşifreleme
-```python
-# Şifrelenmiş mesaj
-encrypted_msg = "e2e:v1:{base64_encrypted_text}"
+## Key handling and limitations
 
-# Deşifrele (private key ile)
-plaintext = e2e.decrypt_message(encrypted_msg)
-```
+The prototype writes private keys to local PEM files without a passphrase. Keep them out of source control and restrict access to the directory. Losing the original key can make older messages unreadable. Signing in on another machine does not automatically transfer local keys.
 
----
+Before production use, plan protected key storage, authenticated public key verification, recovery and rotation. Preserve access to previous keys when migrating stored conversations. Audit key events without recording private keys or message text.
 
-## ChatWindow İntegrasyonu
+The implementation covers one-to-one messages. Forward secrecy, authenticated multi-device synchronization and group encryption remain future work. The code does not currently read `E2E_ENABLED`, `E2E_KEYS_DIR` or `E2E_KEY_SIZE` from the environment.
 
-### Otomatik İşlemler
+## Further reading
 
-1. **Giriş Sırasında**
-   ```python
-   self.e2e = E2EEncryption(uid)  # Anahtar çifti oluşturulur/yüklenir
-   ```
-
-2. **Profil Yüklemesi**
-   - Public key otomatik olarak Firebase'e yüklenir
-   - Geri kalan public key'ler cache'lenir
-
-3. **Mesaj Gönderme**
-   ```python
-   to_send = self._encrypt_message_e2e(message, recipient_uid)
-   # Otomatik olarak:
-   # - Alıcının public key'ini alır
-   # - Mesajı şifreler
-   # - Firebase'e gönderir
-   ```
-
-4. **Mesaj Alma**
-   ```python
-   display_text = self._decrypt_message_e2e(encrypted_message)
-   # Otomatik olarak:
-   # - Şifrelenmiş mesajı deşifreler (private key ile)
-   # - Metni görüntüler
-   ```
-
----
-
-## Güvenlik Özellikleri
-
-### ✅ Sağlanan Koruma
-
-1. **End-to-End Encryption**: 
-   - Sunucu mesaj içeriğini göremez
-   - Yalnızca gönderici ve alıcı okuabilir
-
-2. **RSA-2048 Anahtarlar**:
-   - Endüstri standardı şifreleme güvenliği
-   - 2048-bit anahtar boyutu
-
-3. **OAEP Padding**:
-   - SHA256 ile secure padding
-   - Ek güvenlik katmanı
-
-4. **Private Key Güvenliği**:
-   - Anahtarlar local dosyada saklanır
-   - Şifreli olmayarak kaydedilir (geliştirme için)
-   - Üretimde: key koruması ekleyin
-
-### ⚠️ Sınırlamalar
-
-1. **Public Key Yönetimi**:
-   - Sunucu public key'leri depolayabilir
-   - Public key'ler güvenlidir (şifreleme değil)
-   
-2. **Key Bozulması**:
-   - Private key kaybolursa, eski mesajlar deşifre edilemez
-   - Backup stratejisi önerilir
-
-3. **Üretim Ortamı İçin**:
-   - Private key'leri şifrele (PasswordBased Encryption)
-   - HSM veya key vault kullan
-   - Secure key derivation kullan
-
----
-
-## Üretim Önerileri
-
-### 1. Private Key Koruması
-```python
-# Private key'i password ile şifrele
-from cryptography.hazmat.primitives.serialization import BestAvailableEncryption
-
-encryption_algorithm = BestAvailableEncryption(password)
-private_pem = private_key.private_bytes(
-    encoding=serialization.Encoding.PEM,
-    format=serialization.PrivateFormat.PKCS8,
-    encryption_algorithm=encryption_algorithm
-)
-```
-
-### 2. Public Key Verification
-```python
-# Sunucudan public key indirilirken doğrulama:
-# - Certificate pinning
-# - Signature verification
-# - Trusted public key registry
-```
-
-### 3. Key Rotation
-```python
-# Periyodik key rotasyonu implemente et:
-def rotate_keys(user_id):
-    e2e = E2EEncryption(user_id)
-    new_e2e = E2EEncryption(user_id + "_new")
-    # Eski mesajları deşifrele
-    # Yeni key pair ile yapılandır
-```
-
-### 4. Auditing
-```python
-# Şifreleme işlemlerini logla:
-# - Key oluşturma
-# - Public key exchange
-# - Mesaj şifreleme/deşifreleme başarı/başarısızlık
-```
-
----
-
-## Troubleshooting
-
-### "E2E message could not be decrypted"
-**Nedeni**: Private key eksik veya uyumsuz
-**Çözüm**: 
-- Private key dosyasının varlığını kontrol et: `keys/{user_id}_private.pem`
-- Başka bir cihazdan giriş yaptıysa, key senkronizasyonu yapın
-
-### "No public key for {user_id}"
-**Nedeni**: Alıcının public key'i Firebase'de yok
-**Çözüm**:
-- Alıcı kullanıcı en az bir kez giriş yaptı mı?
-- Firebase'de public_key alanı var mı? (migration kontrol et)
-
-### "Failed to initialize encryption"
-**Nedeni**: keys/ dizini oluşturulamadı veya dosya yazma hatası
-**Çözüm**:
-- keys/ dizini var mı?
-- Uygulama yazma izinleri var mı?
-
----
-
-## Fernet Geriye Uyumluluk
-
-Sistem **hybrid mode**'ta çalışır:
-
-1. **E2E Mesajlar**: `e2e:v1:{...}` formatı
-2. **Fernet Mesajlar**: `enc:v1:{...}` formatı (eski mesajlar)
-3. **Otomatik Fallback**: E2E başarısız olursa Fernet kullanılır
-
-```python
-# secure_chat.py - Automatic fallback
-to_send = self._encrypt_message_e2e(message, recipient_uid)
-# Eğer E2E başarısız → Fernet fallback
-
-display_text = self._decrypt_message_e2e(encrypted_message)
-# E2E mesaj ise deşifre et
-# Fernet mesaj ise Fernet ile deşifre et
-```
-
----
-
-## Yapılandırma
-
-### Ortam Değişkenleri
-
-Şu anda E2E şifreleme için değişken yok. İleride eklenebilir:
-
-```bash
-# .env dosyası
-E2E_ENABLED=true
-E2E_KEYS_DIR=keys
-E2E_KEY_SIZE=2048
-```
-
-### Firebase Şeması
-
-Public key Firebase'de user profile altında saklanır:
-
-```json
-{
-  "users": {
-    "user123": {
-      "username": "alice",
-      "email": "alice@example.com",
-      "public_key": "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----",
-      "tag": "alice#1234",
-      "...": "other fields"
-    }
-  }
-}
-```
-
----
-
-## Gelecek İyileştirmeler
-
-- [ ] Perfect Forward Secrecy (PFS) - Sesyon anahtarları
-- [ ] Message Authentication Code (MAC) - Temper detection
-- [ ] Key Derivation Functions - Daha güçlü key generation
-- [ ] Signal Protocol benzeri - Forward & backward secrecy
-- [ ] Multi-device support - Key senkronizasyonu
-- [ ] E2E Group Encryption - Grup mesajları
-
----
-
-## Referanslar
-
-- [cryptography.io - RSA](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/rsa/)
-- [OAEP - Wikipedia](https://en.wikipedia.org/wiki/Optimal_asymmetric_encryption_padding)
-- [End-to-End Encryption - Signal Protocol](https://signal.org/docs/)
-
----
-
-**Son güncelleme**: 2026-05-09  
-**Versiyon**: E2E 1.0
+- [RSA operations in the cryptography library](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/rsa/)
+- [OAEP overview](https://en.wikipedia.org/wiki/Optimal_asymmetric_encryption_padding)
+- [Signal protocol specifications](https://signal.org/docs/)

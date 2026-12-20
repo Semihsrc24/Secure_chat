@@ -1,151 +1,53 @@
-"""
-Firebase Kurulum ve Yapılandırma Rehberi
-"""
+# Firebase setup for Secure Chat
 
-# requirements.txt'e eklenecek paketler:
-# firebase-admin==6.0.0
-# requests==2.31.0
-# PySide6==6.6.0 (zaten yüklü)
+The client uses Firebase Authentication for accounts and Realtime Database for profiles and chat history. Use a separate development project and test accounts. The current prototype uses the Admin SDK on the machine running the client. Keep that environment private and never distribute service account credentials with the app.
 
-# ============================================
-# FIREBASE KURULUM ADIMLARI
-# ============================================
+## Configure a development project
 
-"""
-1. FIREBASE PROJESİ OLUŞTURMA
-   - https://console.firebase.google.com adresine gidin
-   - Google hesabınızla giriş yapın
-   - "Proje Oluştur"a tıklayın
-   - Proje adı girin (örneğin: "WhatsApp-Chat")
-   - İleri'ye tıklayın
-   - Google Analytics'i etkinleştirin veya kapatın
-   - Proje oluşturmayı tamamlayın
+1. Create a project in the [Firebase console](https://console.firebase.google.com/). Analytics is optional.
+2. Enable email and password sign-in under Authentication.
+3. Create a **Realtime Database**, choose a region and copy its full URL. Keep access restricted. A Firestore database uses a different API.
+4. In the project's service account settings, obtain a private key for the development environment. Store the JSON file outside the repository.
+5. Get the project's Web API key from the general project settings. The sign-in request uses this key.
 
-2. REALTIME DATABASE KURULUMU
-   - Firebase Console'da sol tarafta "Realtime Database"'yi seçin
-   - "Veritabanı Oluştur"a tıklayın
-   - Konumu seçin (örn: Europe / europe-west1)
-   - Güvenlik kurallarını seçin: "Test mode" (Geliştirme için)
-   
-   ! ÖNEMLİ: Test mode değiştirme (Production'a)
-   Kurallar sekmesinde şunu yapıştırın:
-   {
-     "rules": {
-       "users": {
-         ".read": "auth != null",
-         ".write": "auth != null"
-       },
-       "messages": {
-         ".read": "auth != null",
-         ".write": "auth != null"
-       }
-     }
-   }
+## Connect the client
 
-3. SERVICE ACCOUNT KEY İNDİRME
-   - Firebase Console'da sağ üst köşeye tıklayın ⚙️
-   - "Proje Ayarları"nı seçin
-   - "Hizmet Hesapları" sekmesine gidin
-   - "Yeni Özel Anahtar Oluştur"a tıklayın
-   - JSON dosyası indirilecek
-   - Dosyayı "serviceAccountKey.json" olarak proje klasörüne koyun
+Install the packages from [requirements.txt](requirements.txt) as described in the [quick start](README.md#run-locally). Copy [.env.example](.env.example) to `.env` in the project root if you have not configured it yet.
 
-4. DATABASE URL BULMA
-   - Firebase Console'da "Realtime Database"'ye gidin
-   - URL'i kopyalayın (örn: https://myproject-abc123.firebaseio.com)
-   - firebase_config.py'de DATABASE_URL'i güncelleyin
-
-5. WEB API KEY BULMA (LOGIN için)
-   - Proje Ayarları → Genel
-   - "Web API Key"'i kopyalayın
-   - firebase_config.py'de YOUR_WEB_API_KEY'i güncelleyin
-
-6. PİPLE PAKET KURMA
-   python -m pip install firebase-admin requests PySide6
-
-7. UYGULAMAY ÇALIŞTIRMA
-   python whatsapp_chat.py
-"""
-
-# ============================================
-# firebase_config.py GÜNCELLEMESİ
-# ============================================
-
-"""
-Aşağıdaki satırları firebase_config.py'de güncelleyin:
-
-1. CREDENTIALS_PATH = "serviceAccountKey.json"
-   (Dosya aynı klasörde olmalı)
-
-2. DATABASE_URL = "https://YOUR_PROJECT.firebaseio.com"
-   (https://console.firebase.google.com → Realtime Database → URL)
-
-3. requests.post(...key=YOUR_WEB_API_KEY...) satırında:
-   YOUR_WEB_API_KEY yerine gerçek API key'i koyun
-   (Proje Ayarları → Genel → Web API Key)
-"""
-
-# ============================================
-# VERITABANI YAPISI
-# ============================================
-
-"""
-Veritabanında şu yapı oluşacak:
-
-{
-  "users": {
-    "uid_1": {
-      "email": "user1@example.com",
-      "username": "User One",
-      "created_at": "2024-01-01T10:00:00",
-      "status": "online",
-      "avatar": ""
-    },
-    "uid_2": {
-      "email": "user2@example.com",
-      "username": "User Two",
-      "created_at": "2024-01-01T11:00:00",
-      "status": "offline",
-      "avatar": ""
-    }
-  },
-  "messages": {
-    "uid_1-uid_2": {
-      "msg_1": {
-        "sender": "uid_1",
-        "receiver": "uid_2",
-        "text": "Merhaba!",
-        "timestamp": "2024-01-01T12:00:00",
-        "read": false
-      }
-    }
-  }
+```powershell
+if (-not (Test-Path -LiteralPath .env)) {
+    Copy-Item -LiteralPath .env.example -Destination .env
 }
-"""
+```
 
-# ============================================
-# SORUN GİDERME
-# ============================================
+Replace the example values with settings from the same Firebase project.
 
-"""
-❌ "serviceAccountKey.json bulunamadı"
-   → Dosyayı Firebase Console'dan indirin ve proje klasörüne koyun
+```dotenv
+FIREBASE_CREDENTIALS_PATH=C:/private/secure-chat/serviceAccountKey.json
+FIREBASE_DATABASE_URL=https://your-project-default-rtdb.firebaseio.com
+FIREBASE_WEB_API_KEY=your-web-api-key
+```
 
-❌ "Database URL yanlış"
-   → Firebase Console → Realtime Database → Ayarlar → URL'i kopyalayın
+[firebase_config.py](firebase_config.py) reads the local file at startup. Variables already set in the process take precedence. The default credentials filename is `serviceAccountKey.json`. Restart the client after changing the configuration.
 
-❌ "Web API Key invalid"
-   → Proje Ayarları → Genel → Web API Key'i düzenleyin
+## Verify a conversation
 
-❌ "Firestore database bulunamadı"
-   → Realtime Database (Firestore değil) oluşturmalısınız
+Start the [server and client](README.md#run-locally). Sign in with two development accounts so both clients can register their public keys. Send a short private message, reopen the conversation and check the following paths.
 
-❌ Mesajlar kaydedilmiyor
-   → Güvenlik Kurallarını kontrol edin (Test mode ise tamam)
-   → Veritabanı URL'sinin doğru olduğundan emin olun
-"""
+| Database path | Expected contents |
+| --- | --- |
+| `users/{uid}` | Profile fields such as username, email, status, tag and public key |
+| `messages/{chat_id}/{message_id}` | Sender, receiver, timestamp, read status and the encrypted message payload in `text` |
 
-print("""
-✓ Firebase Kurulum Rehberi
-Detaylı talimatlar için bu dosyayı okuyun!
-""")
+The chat ID joins the two sorted user IDs with a hyphen. The [encryption guide](E2E_ENCRYPTION.md) describes the stored format.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| Demo mode at startup | Confirm that `firebase-admin` is installed, the credentials file exists and the database URL is set. |
+| Invalid Web API key or failed login | Check the project, sign-in provider and any environment variables overriding `.env`. |
+| Database connection fails | Copy the exact Realtime Database URL, including the region when present. Verify that the service account has access. |
+| A message is missing | Check the client logs, the recipient's registered key and database connectivity. Socket delivery and database storage are separate steps. |
+
+Before distributing a client, move privileged database operations to a trusted backend and restrict conversation access to the participants.

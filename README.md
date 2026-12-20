@@ -1,72 +1,44 @@
-# Secure Chat — Socket-based Real-time Chat with IDS
+# Secure Chat
 
-This repository contains a socket-based chat application built for networking projects. It includes a central chat server with simple intrusion detection rules, a PySide6 GUI client, and utilities for testing.
+Secure Chat is a desktop messaging project built with Python and PySide6. A multithreaded TCP server routes messages, counts alerts and temporarily blocks clients that flood the chat or repeat messages. The desktop client encrypts private message content and can store message history in Firebase Realtime Database.
 
-## Features
+## Run locally
 
-- Central TCP chat server
-- Multi-client support (threaded)
-- Basic commands: `/list`, `/nick <name>`, `/stats`, `/quit`
-- Monitoring: connected clients, message/alert counters
-- Simple Intrusion Detection rules for flooding/spam and repeated messages
-- Temporary blocking of suspicious clients
-- Firebase integration for optional authentication and message persistence
-
-## Included Files
-
-- `server.py` — chat server, IDS, monitoring, and optional ngrok integration
-- `secure_chat.py` — main PySide6 GUI client (recommended)
-- `firebase_config.py` — Firebase helper (demo mode if credentials are absent)
-- `requirements.txt` — Python dependencies
-- `run_secure_chat.bat` — Windows launcher for the GUI
-
-Files excluded from the repository (should be present locally if needed):
-
-- `serviceAccountKey.json` — Firebase service account file (DO NOT commit)
-
-## Setup
-
-1. Create and activate a virtual environment:
+From the project root, create a virtual environment in PowerShell and install the pinned dependencies.
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\Activate.ps1
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-2. Install dependencies:
+For a local test, start the server with tunneling disabled.
 
 ```powershell
-.venv\Scripts\python.exe -m pip install --upgrade pip
-.venv\Scripts\python.exe -m pip install -r requirements.txt
+$env:USE_PYNGROK = "0"
+.\.venv\Scripts\python.exe server.py
 ```
 
-3. (Optional) Place Firebase credentials at the project root as `serviceAccountKey.json` to enable full Firebase functionality.
-
-## Run
-
-Start the server (on the host machine):
+In a second PowerShell window, open the same directory and start the client. Setting the host and port explicitly overrides the saved socket endpoint.
 
 ```powershell
-.venv\Scripts\python.exe server.py
+$env:CHAT_SOCKET_HOST = "127.0.0.1"
+$env:CHAT_SOCKET_PORT = "5555"
+.\.venv\Scripts\python.exe secure_chat.py
 ```
 
-Start the GUI client (on any machine; set `CHAT_SOCKET_HOST`/`CHAT_SOCKET_PORT` if using ngrok):
+The Firebase helper falls back to demo mode if the service account or database URL is missing. For accounts and persistent conversations, follow the [Firebase setup guide](FIREBASE_SETUP.md). For a remote connection, set the two client variables to the server's reachable host and TCP port.
 
-```powershell
-.venv\Scripts\python.exe secure_chat.py
-```
+## What to explore
 
-If you type `python secure_chat.py` and see a NumPy/PySide error, that means PowerShell is using the system Python instead of the project virtual environment. Run this first:
+| Component | Responsibility |
+| --- | --- |
+| [Server](server.py) | TCP connections, message routing, abuse detection, monitoring and optional ngrok support |
+| [Desktop client](secure_chat.py) | Sign-in, contact lookup, conversations and message delivery |
+| [Encryption module](e2e_encryption.py) | RSA key pairs, public key cache and private message encryption |
+| [Firebase helper](firebase_config.py) | Profiles, authentication and stored messages |
+| [Admin client](admin_client.py) | Server monitoring and administration |
 
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
+The server handles commands such as `/list`, `/nick <name>`, `/stats` and `/quit`. The [encryption guide](E2E_ENCRYPTION.md) explains how the TCP payload differs from the stored message and what metadata remains visible.
 
-Alternatively use the included Windows launcher:
-
-```powershell
-run_secure_chat.bat
-```
-
-
-
+If the GUI reports a NumPy or PySide6 import error, run both the installer and the client with the same `.venv` interpreter shown above. Keep local keys, service credentials and `.env` out of version control.
